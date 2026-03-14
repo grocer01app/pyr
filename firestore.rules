@@ -1,0 +1,72 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Reads the isAdmin boolean from the user's Firestore document.
+    // Returns false if the document doesn't exist or the field is missing.
+    function isAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true;
+    }
+
+    // ── Users ─────────────────────────────────────────────────────────────────
+    // Every authenticated user can read user profiles (needed for role resolution).
+    // Only admins can change another user's document; a user can always update their own.
+    match /users/{userId} {
+      allow read:   if isAuthenticated();
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow update: if isAdmin() || request.auth.uid == userId;
+      allow delete: if isAdmin();
+    }
+
+    // ── Projects ──────────────────────────────────────────────────────────────
+    // All authenticated users can view all projects.
+    // Only admins can create, edit, or delete.
+    match /projects/{projectId} {
+      allow read:             if isAuthenticated();
+      allow create:           if isAdmin();
+      allow update:           if isAdmin();
+      allow delete:           if isAdmin();
+    }
+
+    // ── Sub-Projects (Milestones) ─────────────────────────────────────────────
+    match /milestones/{milestoneId} {
+      allow read:   if isAuthenticated();
+      allow write:  if isAdmin();
+    }
+
+    // ── Tasks ─────────────────────────────────────────────────────────────────
+    match /tasks/{taskId} {
+      allow read:   if isAuthenticated();
+      allow write:  if isAdmin();
+    }
+
+    // ── Issues ────────────────────────────────────────────────────────────────
+    match /issues/{issueId} {
+      allow read:   if isAuthenticated();
+      allow write:  if isAdmin();
+    }
+
+    // ── Reports ───────────────────────────────────────────────────────────────
+    match /reports/{reportId} {
+      allow read:   if isAuthenticated();
+      allow write:  if isAdmin();
+    }
+
+    // ── Audit Logs ────────────────────────────────────────────────────────────
+    // Any authenticated user can create an audit log (written by the app on mutations).
+    // Nobody can edit or delete audit logs — they are forensic records.
+    match /auditLogs/{logId} {
+      allow read:   if isAdmin();
+      allow create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+  }
+}
